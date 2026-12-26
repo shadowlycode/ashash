@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Прага">
+<title>Прага · мапа місць</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏰%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --ink:#16202c; --mut:#5d6978; --line:#e6eaf0; --bg:#fff;
+  --camera:#e11d74; --food:#ea580c; --sight:#2563eb; --ok:#16a34a;
+  --sh:0 6px 24px rgba(15,23,42,.18);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;background:#eef1f5;color:var(--ink);
+  font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+#map{position:fixed;inset:0;z-index:0}
+
+/* ---------- top bar ---------- */
+.top{position:fixed;z-index:1000;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 0;pointer-events:none;display:flex;flex-direction:column;gap:6px}
+.top>*{pointer-events:auto}
+.bar{background:rgba(255,255,255,.95);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:16px;box-shadow:var(--sh);padding:7px 8px}
+.row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.row::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 11px;font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:6px;white-space:nowrap;transition:.15s}
+.chip em{font-style:normal;font-weight:700;font-size:11.5px;color:var(--mut)}
+.chip .dotc{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip.on{background:var(--c,var(--ink));border-color:var(--c,var(--ink));color:#fff}
+.chip.on em{color:rgba(255,255,255,.85)}
+.chip.on .dotc{background:#fff}
+.chip.off{opacity:.55}
+.banner{font-size:12.5px;color:var(--mut);padding:6px 4px 0;display:flex;justify-content:space-between;gap:8px}
+.banner b{color:var(--ink)}
+.banner #bn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner #vc{white-space:nowrap;flex:0 0 auto}
+
+/* ---------- pins ---------- */
+.pinwrap{background:none;border:none}
+.pin{position:relative;width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:var(--c);border:2.5px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.35);display:grid;place-items:center;transition:transform .15s}
+.pin b{transform:rotate(45deg);font-size:16px;font-weight:400;line-height:1}
+.pin.visited{opacity:.55;filter:saturate(.5)}
+.pin.visited::after{content:"✓";position:absolute;transform:rotate(45deg);right:-8px;bottom:-8px;width:17px;height:17px;border-radius:50%;background:var(--ok);color:#fff;font:700 11px/17px system-ui;text-align:center;border:2px solid #fff}
+.pin.sel{transform:rotate(-45deg) scale(1.28);z-index:9999}
+.leaflet-tooltip.lbl{background:rgba(255,255,255,.92);border:none;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,.25);color:var(--ink);font:600 11.5px/1.2 system-ui;padding:3px 6px;white-space:nowrap}
+.leaflet-tooltip.lbl::before{display:none}
+#map:not(.show-lbl) .leaflet-tooltip.lbl{display:none}
+
+/* ---------- me ---------- */
+.mewrap{background:none;border:none}
+.me{position:relative;width:44px;height:44px}
+.me .ring{position:absolute;inset:8px;border-radius:50%;background:rgba(37,99,235,.28);animation:pulse 2s ease-out infinite}
+.me .dot{position:absolute;inset:14px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.5)}
+.me .arr{position:absolute;left:50%;top:-2px;width:0;height:0;margin-left:-7px;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:14px solid #2563eb;transform-origin:50% 24px;display:none}
+.me.hd .arr{display:block}
+@keyframes pulse{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.6);opacity:0}}
+
+/* ---------- FABs ---------- */
+.fabs{position:fixed;z-index:1000;right:12px;bottom:calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;gap:10px;transition:bottom .25s}
+.fab{width:50px;height:50px;border-radius:50%;border:none;background:#fff;box-shadow:var(--sh);font-size:22px;display:grid;place-items:center;position:relative}
+.fab.on{background:#2563eb;color:#fff}
+.fab .badge{position:absolute;top:-4px;right:-4px;background:#16202c;color:#fff;border-radius:10px;font:700 11px/18px system-ui;padding:0 6px;min-width:20px}
+.toast{position:fixed;z-index:1300;left:50%;bottom:calc(env(safe-area-inset-bottom) + 90px);transform:translate(-50%,20px);background:#16202c;color:#fff;padding:9px 14px;border-radius:12px;font-size:13.5px;max-width:86vw;text-align:center;opacity:0;pointer-events:none;transition:.25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- sheets ---------- */
+.sheet{position:fixed;z-index:1100;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -8px 32px rgba(0,0,0,.22);transform:translateY(108%);transition:transform .28s cubic-bezier(.2,.8,.2,1);overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.sheet.open{transform:none}
+#card{max-height:64vh;padding:6px 18px calc(env(safe-area-inset-bottom) + 18px)}
+#list{height:78vh;z-index:1200;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.grab{width:42px;height:5px;border-radius:3px;background:#d3d9e1;margin:6px auto 8px}
+.xbtn{position:absolute;top:10px;right:12px;width:34px;height:34px;border-radius:50%;border:none;background:#eef1f5;font-size:16px;line-height:1}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 40px 8px 0}
+.tag{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;background:#eef1f5;color:var(--mut)}
+.tag.t{color:#fff;background:var(--c)}
+h2{margin:0 36px 2px 0;font-size:21px;line-height:1.2}
+.native{color:var(--mut);font-size:13.5px;margin-bottom:8px}
+.dist{display:flex;align-items:center;gap:8px;background:#eff6ff;color:#1d4ed8;border-radius:12px;padding:8px 12px;font-weight:600;font-size:14px;margin:8px 0}
+.dist.none{background:#f3f4f6;color:var(--mut);font-weight:500}
+.desc{margin:8px 0 10px}
+.info{display:grid;grid-template-columns:24px 1fr;gap:6px 6px;font-size:14px;margin:6px 0 10px}
+.info div:nth-child(odd){text-align:center}
+.warn{font-size:12.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:6px 10px;margin:4px 0 10px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btn{flex:1 1 140px;text-align:center;text-decoration:none;border-radius:12px;padding:11px 12px;font-weight:700;border:1.5px solid var(--line);background:#fff;color:var(--ink)}
+.btn.pri{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.vis.on{background:var(--ok);border-color:var(--ok);color:#fff}
+
+.lhead{padding:8px 14px 10px;border-bottom:1px solid var(--line);position:relative}
+.lhead input{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;outline:none}
+.lhead input:focus{border-color:#2563eb}
+.lhead .xbtn{top:12px;right:14px;display:none}
+.litems{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:4px 8px calc(env(safe-area-inset-bottom) + 12px)}
+.li{display:flex;gap:11px;align-items:center;padding:10px 8px;border-radius:12px;cursor:pointer;border-bottom:1px solid #f1f3f6}
+.li:active,.li:hover{background:#f5f7fa}
+.li .ic{flex:0 0 36px;height:36px;border-radius:50%;background:var(--c);display:grid;place-items:center;font-size:17px}
+.li .tx{flex:1;min-width:0}
+.li .nm{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .mt{font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .ds{font-size:12.5px;font-weight:700;color:#2563eb;white-space:nowrap}
+.li.v .nm{text-decoration:line-through;color:var(--mut)}
+.empty{padding:30px;text-align:center;color:var(--mut)}
+
+.leaflet-control-attribution{font-size:10px}
+.leaflet-top.leaflet-left{top:calc(env(safe-area-inset-top) + 84px)}
+@media (max-width:759px){.leaflet-control-zoom{display:none}}
+
+@media (min-width:760px){
+  #card{left:12px;right:auto;bottom:12px;width:410px;border-radius:20px;max-height:calc(100vh - 170px)}
+  #list{left:auto;right:12px;bottom:12px;width:410px;height:calc(100vh - 170px);border-radius:20px}
+  .top{left:12px;right:auto;width:min(620px,calc(100vw - 24px))}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="top">
+  <div class="bar">
+    <div class="row" id="types"></div>
+    <div class="banner"><span id="bn"></span><span id="vc"></span></div>
+  </div>
+</div>
+
+<div class="fabs">
+  <button class="fab" id="bFit" aria-label="Показати всі мітки" title="Показати все">🗺️</button>
+  <button class="fab" id="bList" aria-label="Список місць" title="Список">☰<span class="badge" id="lcount">0</span></button>
+  <button class="fab" id="bLoc" aria-label="Де я" title="Де я">📍</button>
+</div>
+
+<div class="sheet" id="card" role="dialog" aria-live="polite"></div>
+
+<div class="sheet" id="list" role="dialog">
+  <div class="lhead">
+    <div class="grab"></div>
+    <input id="q" type="search" placeholder="Пошук місця…" autocomplete="off">
+    <button class="xbtn" id="lclose" aria-label="Закрити">✕</button>
+  </div>
+  <div class="litems" id="litems"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* =====================================================================
+   ДАНІ: усі місця. type: camera | food | sight
+   chk : 1 — години/адресу варто підтвердити в Google Maps (джерела розходяться або дані орієнтовні)
+   ===================================================================== */
+const TYPES = {
+  camera:{label:"Фотоспот", emoji:"📷", color:"#e11d74"},
+  food:  {label:"Їжа та кава", emoji:"🍴", color:"#ea580c"},
+  sight: {label:"Пам’ятки", emoji:"🏛️", color:"#2563eb"}
+};
+
+const PLACES = [
+/* ---------------- ФОТОСПОТИ ---------------- */
+{id:"letna", type:"camera", name:"Летна — оглядовий майданчик і лавочка", native:"Letenské sady · Hanavský pavilon",
+ lat:50.09355, lng:14.41275,
+ desc:"Найкращий вид на Влтаву і ряд мостів. Твоя точка-лавочка — просто біля Ганавського павільйону. Ракурс: дивись уздовж річки, щоб мости «вишикувались» у лінію. Сюди ж — кадр із відео про Letná viewpoint.",
+ hrs:"Парк відкритий цілодобово (кав’ярня в павільйоні — за графіком)", best:"За 30 хв до заходу сонця. Узимку захід ≈ 15:20, тож приходь близько 14:50",
+ addr:"Letenské sady, Praha 7", tip:"Вітряно — візьми шапку й рукавиці. Від Старого міста ~15 хв пішки через міст Čechův."},
+{id:"novotneho", type:"camera", name:"Фотозона: Карлів міст з набережної", native:"Novotného lávka / Smetanovo nábřeží",
+ lat:50.08632, lng:14.41352,
+ desc:"Твоя фотозона на набережній Сметани: класичний кадр на Карлів міст, Староміську мостову вежу і Празький град на тлі. Поряд ресторан Mlýnec.",
+ hrs:"Цілодобово", best:"Блакитна година (≈ 15:30–16:30) і ввечері, коли міст підсвічений",
+ addr:"Smetanovo nábřeží, Staré Město", tip:"Місце популярне — найменше людей зранку."},
+{id:"kiss", type:"camera", name:"Мурал «Поцілунок» під Карловим мостом", native:"Saská 80/1 · Kiss under the Charles Bridge",
+ lat:50.0871306, lng:14.4082167,
+ desc:"Арка-мурал: пара в червоному на тлі Тинського храму. Класичний кадр для двох — поцілунок «в тему» картини. Знаходиться у вузькому провулку біля Карлового мосту з боку Малої Страни.",
+ hrs:"Цілодобово (вулиця)", best:"Рано вранці або пізно ввечері — менше людей",
+ addr:"Saská 80/1, Malá Strana", tip:"Провулок вузький — не блокуй прохід, тримай телефон на вищій точці. Поряд — Чертовка і стіна Леннона."},
+{id:"elisabeth", type:"camera", name:"Карлів міст — статуя св. Єлизавети", native:"Св. Варвара, Маргарита та Єлизавета",
+ lat:50.08625, lng:14.41275,
+ desc:"Кадр із Pinterest: пара навпроти скульптурної групи свв. Варвари, Маргарити та Єлизавети (S. Elisabetha на постаменті), за спиною — Влтава й мости. Стань на боці мосту, що дивиться на південь, вниз за течією.",
+ hrs:"Міст відкритий цілодобово", best:"Рано вранці (до 9:00) — міст майже порожній; ліхтарник о 16:30",
+ addr:"Karlův most, середина мосту", tip:"Скульптура П’єти — за 40 м, об’єднай в один маршрут."},
+{id:"iloveprague", type:"camera", name:"«I ❤ Prague» — кадр із Тинським храмом", native:"Біля Староміської ратуші",
+ lat:50.0865, lng:14.4195,
+ desc:"Фото з вивіскою «I ❤ Prague», чавунним ліхтарем, баштою ратуші ліворуч і двома шпилями Тинського храму в глибині. Точка орієнтовна — вулички біля південно-західного кута Староміської площі.",
+ hrs:"Цілодобово (вулиця)", best:"Вранці, поки немає натовпу; або на «блакитній годині»",
+ addr:"Старе Місто, поруч зі Staroměstské náměstí", tip:"Підійди до площі й орієнтуйся по башті ратуші та Тину в кадрі.", chk:1},
+{id:"petrinview", type:"camera", name:"Оглядовий майданчик на Петршині (вечірня панорама)", native:"50.08107, 14.39803",
+ lat:50.08107, lng:14.39803,
+ desc:"Координати з відео: панорама вечірньої Праги над Влтавою — мости, дахи й зелені куполи, особливо гарно у сутінки. Схил Петршина біля вулиці Strahovská.",
+ hrs:"Парк відкритий цілодобово, ввечері освітлення слабке", best:"Сутінки ≈ 15:30–16:30 — місто вмикає вогні",
+ addr:"Petřínské sady (Strahovská)", tip:"Поєднай із Петршинською вежею та Магічною печерою — це ті самі пагорби."},
+{id:"photobooth", type:"camera", name:"Вінтажний фотоавтомат", native:"Nám. Václava Havla, Nové Město",
+ lat:50.0813, lng:14.4150,
+ desc:"Аналоговий чорно-білий фотоавтомат: смужка з 4 кадрів ≈ 5 € (120 Kč), знімки проявляються ≈ 4 хв. За словами автора відео, таких автоматів у світі лишилось ≈ 50. Адреса з відео: Nám. Václava Havla, 110 00 Nové Město.",
+ hrs:"Залежить від локації — перевір на місці", best:"Після прогулянки по Старому місту, поруч Національний театр",
+ addr:"Nám. Václava Havla, 110 00 Nové Město", tip:"Точка орієнтовна (площа Вацлава Гавела біля набережної). Бери готівку/картку.", chk:1},
+
+/* ---------------- ЇЖА ТА КАВА ---------------- */
+{id:"mlynec", type:"food", name:"Mlýnec — ресторан з видом на Карлів міст", native:"Novotného lávka 9, Staré Město",
+ lat:50.08541, lng:14.41359,
+ desc:"Ресторан на набережній біля Карлового мосту з видом на Влтаву. Сучасна європейська кухня, вечірня підсвітка мосту — ідеальний вибір для річниці 🥂.",
+ hrs:"Обід і вечеря щодня; точний графік — на сайті/в Google Maps", best:"Бронюй столик біля вікна заздалегідь і вкажи привід (річниця); найкраще ввечері, коли міст підсвічений",
+ addr:"Novotného lávka 9, 110 00 Praha 1", tip:"Після вечері — 5 хв пішки до Карлового мосту.", chk:1},
+{id:"uprince", type:"food", name:"Тераса готелю U Prince (U Kafé)", native:"Staroměstské náměstí 29",
+ lat:50.08643, lng:14.42015,
+ desc:"Дахова тераса просто над Староміською площею: кава, обід і вид на Орлой, Тинський храм та різдвяні композиції. Кадри з обох відео («U Kafé» та «Hotel U Prince terrace»).",
+ hrs:"Зазвичай з ≈ 11:00 до пізнього вечора — підтвердь; на свята можуть бути броні", best:"На заході (≈ 15:00–15:30) — тепле світло на фасадах. у свята — тільки з бронню",
+ addr:"Staroměstské náměstí 29, Praha 1", tip:"Запитай столик біля парапету. Вхід через готель, ліфт.", chk:1},
+{id:"candy1", type:"food", name:"Candy Miners — цукерковий шахтарський магазин", native:"Karlova 11 (біля Карлового мосту)",
+ lat:50.08607, lng:14.41744,
+ desc:"Магазин солодощів у стилі шахти: стеля-печера, вагонетки з рожевим маршмелоу та цукерками. Як у відео — «дуже мило, варто зайти, якщо проходиш повз».",
+ hrs:"≈ 11:00–20:00 (джерела розходяться)", best:"Заходь по дорозі від Староміської площі до Карлового мосту",
+ addr:"Karlova 11, Staré Město", tip:"Є ще одна точка на Na Můstku (між Вацлавською та Староміською).", chk:1},
+{id:"candy2", type:"food", name:"Candy Miners (друга точка, Na Můstku)", native:"Na Můstku 404/2",
+ lat:50.08452, lng:14.42295,
+ desc:"Друга філія тих самих «шахтарських» цукерок — на межі Старого міста й Вацлавської площі.",
+ hrs:"≈ 11:00–20:00 (підтвердь)", best:"По дорозі зі Староміської на Вацлавську площу",
+ addr:"Na Můstku 404/2, Praha 1", tip:"Ідеально взяти солодощі як сувенір.", chk:1},
+{id:"pernikovy", type:"food", name:"Perníkový panáček — чеські пернички", native:"Cihelná 2a, Malá Strana",
+ lat:50.0880, lng:14.4105,
+ desc:"Рожевий будиночок із пряниковими чоловічками й різдвяним декором на бруківці. Пробуй традиційний чеський перник і гарячі напої. Поруч — Музей Кафки, Чертовка та Кампа.",
+ hrs:"≈ 10:00–19:00 щодня", best:"Вдень, у парі з Кампою, Чертовкою та стіною Леннона",
+ addr:"Cihelná 635/2a, 118 00 Praha 1", tip:"Шукай рожеву стіну з вивіскою «Perníkový panáček».", chk:1},
+{id:"triton", type:"food", name:"Triton — ресторан у «печері»", native:"Václavské náměstí 26 (Hotel Adria)",
+ lat:50.08272, lng:14.42518,
+ desc:"Вечеря всередині підземної печери зі сталактитами, світловими інсталяціями й модерном 1912 року — як готична казка. Дуже романтично й атмосферно.",
+ hrs:"Вт–Сб 17:00–23:00 (Нд і Пн зачинено)", best:"Бронюй столик на вечір; у святкові дні (31.12, 1.01) уточни, чи працює",
+ addr:"Václavské náměstí 26, Praha 1 (підвал Hotel Adria)", tip:"Просто на Вацлавській площі.", chk:1},
+{id:"cats", type:"food", name:"Cats & Coffee — котяче кафе", native:"Vinohradská 84, Praha 3",
+ lat:50.07725, lng:14.45299,
+ desc:"Затишна кав’ярня з котами в Празі 3 — «highly recommend stopping to say hi». Гарна ідея на побачення й тепло в холодний день.",
+ hrs:"Графік не підтверджено — перевір у Google Maps", best:"Після Гребовки (≈ 2 км) або в холодний вечір",
+ addr:"Vinohradská 1594/84, 130 00 Praha 3", tip:"У котячих кафе зазвичай потрібна бронь на свята.", chk:1},
+{id:"avoid", type:"food", name:"A(void) café — «ілюмінатор» на набережній", native:"Rašínovo nábřeží (Náplavka)",
+ lat:50.0678, lng:14.41444,
+ desc:"Кав’ярня в арці набережної з величезним круглим скляним вікном: космічна капсула над Влтавою, столики на набережній. Найфотографованіший вхід Праги — знімай і зовні, і зсередини (з веселковим освітленням).",
+ hrs:"Зазвичай ранок–вечір щодня — підтвердь", best:"У будній день зранку або на золотій годині на Náplavka",
+ addr:"Rašínovo nábřeží, Praha 2 (під набережною)", tip:"≈ 850 м від Танцюючого будинку.", chk:1},
+{id:"flyvista", type:"food", name:"Fly Vista — ресторан і бар на даху", native:"Národní 63/26 (Máj)",
+ lat:50.08224, lng:14.41947,
+ desc:"Панорамна тераса на 8–9 поверсі торгового центру Máj: вид на Петршин, Град та Жижківську вежу на 360°. Є й кухня, і шампанське, і безкоштовні оглядові точки.",
+ hrs:"Будні з ≈ 7:30, пізно ввечері (до 03:00 чт–сб) — підтвердь", best:"Захід сонця / блакитна година ≈ 15:00–16:30 або брюнч",
+ addr:"Národní 63/26, 110 00 Praha 1", tip:"Поруч Національний театр та голова Кафки.", chk:1},
+{id:"vytopna", type:"food", name:"Výtopna — ресторан із залізницею", native:"Václavské náměstí 56",
+ lat:50.08015, lng:14.42858,
+ desc:"Ресторан із моделью залізниці: напої та страви розвозять потяги прямо до столика. Весело й дуже по-різдвяному.",
+ hrs:"Щодня, обід–вечір — підтвердь", best:"Обідній час, у будній день — менше черги; у свята заздалегідь бронюй",
+ addr:"Václavské náměstí 56, Praha 1", tip:"Поруч Вацлавська площа.", chk:1},
+
+/* ---------------- ПАМ’ЯТКИ З ПЛАНУ ---------------- */
+{id:"powder", type:"sight", name:"Порохова брама", native:"Prašná brána",
+ lat:50.08724, lng:14.42776,
+ desc:"Готична вежа XV ст., початок Королівського шляху. Можна піднятися на оглядовий майданчик і побачити дахи Старого міста.",
+ hrs:"≈ 10:00–20:00 (взимку можуть бути скорочені години)", best:"Удень; ввечері — красива підсвітка",
+ addr:"náměstí Republiky / Celetná, Praha 1", tip:"Поруч Муніципальний будинок — 1 хв.", chk:1},
+{id:"obecni", type:"sight", name:"Муніципальний будинок", native:"Obecní dům",
+ lat:50.08785, lng:14.42815,
+ desc:"Шедевр празького модерну (1912): мозаїки, вітражі, розкішні зали, зал Сметани. На першому поверсі — знаменита кав’ярня.",
+ hrs:"Кав’ярня ≈ 7:30–22:00; інтер’єри — екскурсії з гідом", best:"Каву — зранку або ввечері; екскурсію бронюй онлайн",
+ addr:"náměstí Republiky 5, Praha 1", tip:"Нарядні інтер’єри видно навіть із кав’ярні.", chk:1},
+{id:"oldtownsq", type:"sight", name:"Староміська площа та різдвяний ярмарок", native:"Staroměstské náměstí",
+ lat:50.08745, lng:14.42097,
+ desc:"Серце Праги: Тинський храм, пам’ятник Яну Гусу, ярмарок із ялинкою. У новорічну ніч тут головне святкування — ярмарок, музика, ялинка, феєрверки.",
+ hrs:"Ярмарок зазвичай ≈ 10:00–22:00, до початку січня", best:"Удень — ярмарок при світлі; на Новий рік (31.12) приходь заздалегідь (з ≈ 19:00), місця біля ялинки займають рано",
+ addr:"Staroměstské náměstí, Praha 1", tip:"У натовпі пильнуй кишені й телефони. Пий глінтвейн тільки в «кружках з депозитом».", chk:1},
+{id:"orloj", type:"sight", name:"Астрономічний годинник і вежа ратуші", native:"Staroměstská radnice · Orloj",
+ lat:50.08698, lng:14.42029,
+ desc:"Орлой 1410 року — один із найстаріших працюючих годинників у світі; щогодини «хід апостолів». На вежу ратуші піднімаються ліфтом — панорама площі.",
+ hrs:"Шоу щогодини ≈ 9:00–23:00; вежа зазвичай 9:00–22:00 (Пн з 11:00)", best:"Шоу — стань за 5 хв до початку години; вежа — ≈ 15:00–15:30 (захід)",
+ addr:"Staroměstské náměstí 1, Praha 1", tip:"Квитки на вежу — біля входу; черги менші вранці.", chk:1},
+{id:"wenceslas", type:"sight", name:"Вацлавська площа", native:"Václavské náměstí",
+ lat:50.08159, lng:14.42717,
+ desc:"Довгий бульвар із Національним музеєм на вершині та пам’ятником св. Вацлаву. Навколо пасажі, Лучерна, Výtopna, Triton.",
+ hrs:"Цілодобово; магазини до ≈ 20–21:00", best:"Надвечір, коли вмикається підсвітка",
+ addr:"Václavské náměstí, Praha 1", tip:"Біля Національного музею — гарний фотокадр на площу."},
+{id:"karlbridge", type:"sight", name:"Карлів міст", native:"Karlův most",
+ lat:50.08649, lng:14.41137,
+ desc:"Готичний міст XIV ст., 516 м і 30 скульптур. Щодня о 16:30 ліхтарник запалює газові ліхтарі — це варто побачити. Вранці майже порожній і найкращі кадри.",
+ hrs:"Цілодобово", best:"Ліхтарник — 16:30; ввечері без натовпів; ранок — для фото",
+ addr:"Karlův most, Praha 1 – Malá Strana", tip:"У натовпі пильнуй речі; зупиняйся біля статуй, а не посеред проходу."},
+{id:"pieta", type:"sight", name:"Скульптура П’єти на Карловому мосту", native:"Pieta",
+ lat:50.08629, lng:14.41234,
+ desc:"Скульптурна група «П’єта» (Оплакування Христа) на мосту. Одна з тих, біля яких зупиняються для фото; звідси відкривається вид на Кампу й Влтаву.",
+ hrs:"Цілодобово", best:"Вранці — тихіше, ніж увечері",
+ addr:"Karlův most, Praha 1", tip:"Статуя св. Єлизавети (фотоспот) поруч."},
+{id:"castle", type:"sight", name:"Празький Град і собор Св. Віта", native:"Pražský hrad · Katedrála sv. Víta",
+ lat:50.09081, lng:14.40052,
+ desc:"Найбільший замковий комплекс світу: собор Св. Віта, Старий королівський палац, базиліка св. Юра. ⏰ О 12:00 — церемонія зміни варти на першому подвір’ї біля головних воріт (з фанфарами та оркестром).",
+ hrs:"Об’єкти взимку ≈ 9:00–16:00; територія відкрита раніше; зміна варти — 12:00", best:"Прийти на відкриття (9:00) — менше черг; о 11:45 вже стояти біля воріт, щоб побачити зміну варти",
+ addr:"Hradčany, Praha 1", tip:"Купуй квиток онлайн. Сама церемонія триває ≈ 12:00–12:20 — стань біля воріт заздалегідь.", chk:1},
+{id:"goldenlane", type:"sight", name:"Золота вуличка", native:"Zlatá ulička",
+ lat:50.09206, lng:14.40427,
+ desc:"Крихітні різнокольорові будиночки під мурами Граду. У №22 жив Франц Кафка (1916–17). Усередині — виставки та майстерні.",
+ hrs:"Входить у квиток Граду; взимку ≈ 9:00–16:00", best:"Одразу після собору, поки немає натовпу",
+ addr:"Zlatá ulička u Daliborky, Praha 1", tip:"Дуже вузько — надто людно після 11:00.", chk:1},
+{id:"malastrana", type:"sight", name:"Малостранська площа та собор Св. Миколая", native:"Malostranské náměstí",
+ lat:50.08811, lng:14.40433,
+ desc:"Бароковий центр Малої Страни: собор із зеленим куполом, трамваї, десятки ресторанів і кав’ярень для обіду.",
+ hrs:"Площа цілодобово; собор ≈ 9:00–16:00", best:"Гарне місце, щоб пообідати",
+ addr:"Malostranské náměstí, Praha 1", tip:"Для обіду заглядай у бічні вулички — там дешевше й менше туристів.", chk:1},
+{id:"novysvet", type:"sight", name:"Новий Світ — затишний район під Градом", native:"Nový Svět",
+ lat:50.09092, lng:14.39144,
+ desc:"Тиха бруковані вулички з маленькими різнокольоровими будиночками, галереями та кав’ярнями — майже без туристів. Ідеально для кави після обіду.",
+ hrs:"Вулиця вільна; кав’ярні ≈ 10:00–18:00", best:"13:00–15:00 — пізніше швидко темніє (захід ≈ 15:20)",
+ addr:"Nový Svět, Hradčany, Praha 1", tip:"Від Граду пішки ≈ 5–7 хв."},
+{id:"nationaltheatre", type:"sight", name:"Національний театр — екскурсія", native:"Národní divadlo",
+ lat:50.08086, lng:14.41357,
+ desc:"Золотий дах і розкішні інтер’єри. Екскурсія покаже глядацьку залу, фоє, сцену та історію театру, перебудованого після пожежі 1881 р.",
+ hrs:"Екскурсії лише за розкладом — квитки онлайн на сайті театру", best:"Екскурсію бронюй заздалегідь, приходь за 10–15 хв; зовні гарна вечірня підсвітка",
+ addr:"Národní 2, Praha 1", tip:"Квитки на екскурсію — на сайті театру.", chk:1},
+{id:"lightpark", type:"sight", name:"Світловий парк «Карл IV — сяюча історія»", native:"Žluté lázně, Podolí",
+ lat:50.04771, lng:14.41355,
+ desc:"Story of Lights 2026/27: світлова стежка життям Карла IV — Карлів міст, Карлштейн, коронаційні клейноди. Розташований у районі Жовтих лазень, Поділі.",
+ hrs:"Щодня ≈ 16:00–21:00 (за даними Prague.eu — підтвердь)", best:"Приходь на початку вечора — менше людей",
+ addr:"Žluté lázně, Podolské nábřeží, Praha 4", tip:"Квитки купуй онлайн. Дорога з центру ≈ 25–30 хв.", chk:1},
+{id:"vysehrad", type:"sight", name:"Вишеград — фортеця та панорами", native:"Vyšehrad",
+ lat:50.06421, lng:14.41945,
+ desc:"Фортеця на скелі над Влтавою: мури з панорамами на Прагу та Град, парк, ротонда Св. Мартина XI ст.",
+ hrs:"Територія вільна, зазвичай цілодобово", best:"Вранці — м’яке світло і мало людей",
+ addr:"V Pevnosti 159/5b, Praha 2", tip:"Звідси ≈ 1 км до Náplavka й A(void) café."},
+{id:"vysehradbasilica", type:"sight", name:"Базиліка Св. Петра і Павла та Вишеградський цвинтар", native:"Bazilika sv. Petra a Pavla · Slavín",
+ lat:50.06442, lng:14.41788,
+ desc:"Неоготична базиліка з двома вежами, поруч цвинтар Славін, де поховані Дворжак, Сметана, Муха, Чапек.",
+ hrs:"Базиліка ≈ 10:00–17:00 (Нд пізніше); цвинтар ≈ 8:00–17:00 взимку", best:"Одразу після фортеці",
+ addr:"K Rotundě 10, Praha 2", tip:"Перевір години — на свята скорочені.", chk:1},
+{id:"kampa", type:"sight", name:"Острів Кампа", native:"Kampa",
+ lat:50.08388, lng:14.40766,
+ desc:"Парк на острівці між Влтавою й Чертовкою: пам’ятник «Повзучі діти» Давида Черни біля музею Кампа, вид на Карлів міст.",
+ hrs:"Цілодобово", best:"Світла частина дня",
+ addr:"Kampa, Praha 1", tip:"Поруч стіна Леннона, Чертовка і Perníkový panáček."},
+{id:"lennon", type:"sight", name:"Стіна Джона Леннона", native:"Lennonova zeď",
+ lat:50.08624, lng:14.40681,
+ desc:"Стіна з графіті, цитатами та посланнями миру, що змінюється щодня. Поряд Мальтійська площа та Велкопршеворський млин.",
+ hrs:"Цілодобово", best:"Вранці менше людей; можна залишити власний напис",
+ addr:"Velkopřevorské náměstí, Praha 1", tip:"Маркер для малювання не обов’язковий — бери свій."},
+{id:"dancing", type:"sight", name:"Танцюючий будинок", native:"Tančící dům",
+ lat:50.07543, lng:14.41417,
+ desc:"Будинок Френка Гері та Влада Мілунича (1996) — «Фред і Джинджер» над Влтавою. Кадр із Pinterest — від пішохідного переходу біля трамвайної зупинки. На даху — ресторан з панорамою.",
+ hrs:"Ззовні цілодобово; ресторан — за бронню", best:"Обід неподалік; фото краще вдень з боку площі",
+ addr:"Rašínovo nábřeží 80, Praha 2", tip:"Обід у ресторанах поряд (Náplavka) — 5–10 хв.", chk:1},
+{id:"klementinum", type:"sight", name:"Клементинум — барокова бібліотека й астрономічна вежа", native:"Klementinum",
+ lat:50.08665, lng:14.41612,
+ desc:"Бароковий комплекс: Бібліотека з розписаною стелею та глобусами, Астрономічна вежа з панорамою. Тільки з гідом (≈ 50 хв).",
+ hrs:"Тури щодня за розкладом; 1 січня може бути скорочений графік", best:"Бронюй час онлайн заздалегідь",
+ addr:"Mariánské náměstí 5, Praha 1", tip:"Альтернатива без черг — Страговська бібліотека.", chk:1},
+{id:"botanical", type:"sight", name:"Ботанічний сад Троя + Crystal Garden", native:"Botanická zahrada Praha · Crystal Garden",
+ lat:50.12272, lng:14.41595,
+ desc:"Сад із оранжереями й виноградником Св. Клари. До 14.02.2027 — Crystal Garden: монументальні скляні квіти й дерева, світлові інсталяції Preciosa, музика Празької філармонії, проекція на каплицю Св. Клари.",
+ hrs:"Вдень ≈ 9:00–16:00, вечірня програма ≈ 17:00–21:00 (чт–нд за минулим сезоном)", best:"Приїдь по обіді, прогуляйся й лишайся до вечірньої підсвітки",
+ addr:"Trojská 800/196, Praha 7 – Troja", tip:"Квиток входить у вхід до саду. З центру ≈ 30–40 хв (метро C до Nádraží Holešovice + автобус 112 — перевір у Google Maps).", chk:1},
+{id:"petrintower", type:"sight", name:"Петршинська вежа та пагорб Петршин", native:"Petřínská rozhledna",
+ lat:50.08352, lng:14.39509,
+ desc:"«Маленька Ейфелева вежа» (60 м) на пагорбі з панорамою на Град і місто. Підйом фунікулером з Újezd або пішки через парк.",
+ hrs:"Вежа взимку ≈ 10:00–20:00; фунікулер кожні 10–15 хв", best:"Зранку, у ясну погоду",
+ addr:"Petřínské sady 633, Praha 1", tip:"Поруч Магічна печера та оглядові майданчики; спуск вниз — через Страгов.", chk:1},
+/* ---------------- ПАМ’ЯТКИ ЗІ ЗБЕРЕЖЕНОГО ---------------- */
+{id:"strahov", type:"sight", name:"Страговська бібліотека — Філософський зал", native:"Strahovská knihovna",
+ lat:50.08629, lng:14.38871,
+ desc:"Барокові зали XVII–XVIII ст. з розписаною стелею й тисячами книг. У відео радять «пропустити черги в Клементинумі»: вдвічі дешевше, і бачиш одразу два зали — Філософський і Теологічний.",
+ hrs:"≈ 9:00–12:00 та 13:00–17:00 — на свята скорочено", best:"Одразу на відкриття; поєднай із Петршином",
+ addr:"Strahovské nádvoří 1/132, Praha 1", tip:"Біля входу — оглядовий двір і пивоварня Strahov Monastery Brewery.", chk:1},
+{id:"magical", type:"sight", name:"Магічна печера Реона Аргондіана", native:"Museum Argondie · Petřínské sady 5",
+ lat:50.08132, lng:14.40007,
+ desc:"Колишній котедж, який чеський художник перетворив на три поверхи сюрреалістичних картин, скульптур і фентезі-світу на кожній стіні. Не для всіх, але такого більше ніде в Європі.",
+ hrs:"≈ 11:00–19:00 щодня (джерела розходяться)", best:"Після Петршинської вежі, на 20–30 хв",
+ addr:"Petřínské sady 417/5, Praha 1", tip:"Квиток ≈ 100–250 Kč. Фото всередині — перевір правила.", chk:1},
+{id:"grebovka", type:"sight", name:"Гребовка та грот (Grotta)", native:"Havlíčkovy sady · Grébovka",
+ lat:50.07004, lng:14.44328,
+ desc:"Терасний парк з італійською вілою і виноградниками. Штучний сталактитовий грот з фонтаном і скульптурами — а над ним різнокольорові фасади Виногради. Кадр із відео «Prague on a budget».",
+ hrs:"Парк відкритий щодня (взимку брами закриваються раніше)", best:"Світло вдень 11:00–14:00; грот і фасад освітлені сонцем",
+ addr:"Havlíčkovy sady, Praha 2 – Vinohrady", tip:"Cats & Coffee — ≈ 2 км звідси.", chk:1},
+{id:"littlevenice", type:"sight", name:"Мала Венеція — канал Чертовка", native:"Čertovka",
+ lat:50.08668, lng:14.40760,
+ desc:"Вузький канал, що відділяє Кампу від Малої Страни: старий млин із колесом, будиночки з тераскою над водою й тихі лавочки. Згадується як «Prague’s Little Venice».",
+ hrs:"Цілодобово (вулиці)", best:"Рано вранці або надвечір",
+ addr:"Na Kampě / Hroznová, Praha 1", tip:"Поєднай із стіною Леннона й Perníkový panáček."},
+{id:"narrow", type:"sight", name:"Найвужча вулиця Праги (зі світлофором)", native:"Vinárna Čertovka",
+ lat:50.08772, lng:14.40966,
+ desc:"Крихітний провулок, де не розминутись двом людям — тому його регулює пішохідний світлофор. Чекай зелене — і кадр готовий. Поруч вінарня Čertovka.",
+ hrs:"Цілодобово", best:"Вранці менше черг; ввечері підсвічений",
+ addr:"U Lužického semináře, Malá Strana", tip:"Дотримуйся світлофора — нею справді користуються."},
+{id:"kafka", type:"sight", name:"Обертова голова Франца Кафки", native:"David Černý · Quadrio, Charvátova",
+ lat:50.08166, lng:14.42081,
+ desc:"Кінетична скульптура Давида Черни: 42 сталеві шари обертаються окремо й складаються в обличчя Кафки. Висота ≈ 11 м, поруч Quadrio.",
+ hrs:"Видно цілодобово; ввечері — святкова підсвітка", best:"Чекай 3–5 хв, поки шари вирівняються в обличчя; ввечері — в різдвяних гірляндах",
+ addr:"Charvátova, Praha 1", tip:"Біля Fly Vista — об’єднай."},
+{id:"ymca", type:"sight", name:"Palace YMCA", native:"Na Poříčí 1041, Nové Město",
+ lat:50.08898, lng:14.43127,
+ desc:"Будівля Palace YMCA на вулиці Na Poříčí — адреса з твого списку (без пояснення). Поблизу Порохова брама, Муніципальний будинок і Палладіум.",
+ hrs:"Перевір у Google Maps", best:"По дорозі від Порохової брами до Староміської площі",
+ addr:"Na Poříčí 1041/12, 110 00 Praha 1", tip:"Якщо це твій готель — використай його як базу для відпочинку між прогулянками.", chk:1}
+];
+
+/* =====================================================================
+   СТАН
+   ===================================================================== */
+const LS = "prague-visited-v1";
+let visited = new Set(); try { visited = new Set(JSON.parse(localStorage.getItem(LS) || "[]")); } catch(e){}
+const save = () => { try { localStorage.setItem(LS, JSON.stringify([...visited])); } catch(e){} };
+const S = { types:new Set(["camera","food","sight"]), sel:null, me:null, acc:null, hd:null, q:"", fitted:false };
+const byId = Object.fromEntries(PLACES.map(p => [p.id, p]));
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- гео-утиліти ---------- */
+const rad = Math.PI/180;
+function dist(a,b){const dLa=(b[0]-a[0])*rad,dLo=(b[1]-a[1])*rad;const x=Math.sin(dLa/2)**2+Math.cos(a[0]*rad)*Math.cos(b[0]*rad)*Math.sin(dLo/2)**2;return 12742000*Math.asin(Math.sqrt(x));}
+function bearing(a,b){const y=Math.sin((b[1]-a[1])*rad)*Math.cos(b[0]*rad);const x=Math.cos(a[0]*rad)*Math.sin(b[0]*rad)-Math.sin(a[0]*rad)*Math.cos(b[0]*rad)*Math.cos((b[1]-a[1])*rad);return (Math.atan2(y,x)/rad+360)%360;}
+const DIRS=["пн","пн-сх","сх","пд-сх","пд","пд-зх","зх","пн-зх"];
+const ARROWS=["⬆️","↗️","➡️","↘️","⬇️","↙️","⬅️","↖️"];
+const dirIdx = b => Math.round(b/45)%8;
+function fmtD(m){return m<1000 ? Math.max(10,Math.round(m/10)*10)+" м" : (m/1000).toFixed(m<10000?1:0).replace(".",",")+" км";}
+function walkMin(m){return Math.max(1,Math.round(m*1.3/80));}
+function fmtWalk(m){const t=walkMin(m);return t<60?`≈ ${t} хв пішки`:`≈ ${Math.floor(t/60)} год ${t%60} хв пішки`;}
+
+/* ---------- мапа ---------- */
+const map = L.map("map",{zoomControl:false,attributionControl:true,tap:true}).setView([50.0835,14.4170],13);
+L.control.zoom({position:"topleft"}).addTo(map);
+const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {maxZoom:19,attribution:"© <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors"}).addTo(map);
+const mapEl = $("#map");
+const syncLbl = () => mapEl.classList.toggle("show-lbl", map.getZoom()>=17);
+map.on("zoomend",syncLbl); syncLbl();
+
+const markers = {};
+const toLine = L.polyline([],{color:"#2563eb",weight:4,opacity:.85,dashArray:"8 8"}).addTo(map);
+
+function pinIcon(p){
+  const t=TYPES[p.type];
+  const cls = "pin"+(visited.has(p.id)?" visited":"")+(S.sel===p.id?" sel":"");
+  return L.divIcon({className:"pinwrap",iconSize:[34,34],iconAnchor:[17,38],
+    html:`<div class="${cls}" style="--c:${t.color}"><b>${t.emoji}</b></div>`});
+}
+
+/* ---------- фільтри ---------- */
+function visibleList(){ return PLACES.filter(p=>S.types.has(p.type)); }
+
+function renderMarkers(){
+  Object.values(markers).forEach(m=>map.removeLayer(m));
+  for(const k in markers) delete markers[k];
+  const list = visibleList();
+  list.forEach(p=>{
+    const m = L.marker([p.lat,p.lng],{icon:pinIcon(p),riseOnHover:true,title:p.name,keyboard:true})
+      .addTo(map).on("click",()=>openCard(p.id));
+    m.bindTooltip(p.name,{permanent:true,direction:"bottom",offset:[0,2],className:"lbl"});
+    markers[p.id]=m;
+  });
+  $("#lcount").textContent=list.length;
+  renderBanner(list);
+  renderList();
+  if(S.sel&&!markers[S.sel]) closeCard();
+}
+function refreshIcons(){ visibleList().forEach(p=>markers[p.id]&&markers[p.id].setIcon(pinIcon(p))); }
+function renderBanner(list){
+  $("#bn").innerHTML = `<b>${list.length}</b> з ${PLACES.length} місць на карті`;
+  const v = PLACES.filter(p=>visited.has(p.id)).length;
+  $("#vc").textContent = `✓ ${v}/${PLACES.length}`;
+  $("#vc").title = "Відвідано місць";
+}
+
+function buildTopbar(){
+  const cnt = k => PLACES.filter(p=>p.type===k).length;
+  $("#types").innerHTML = Object.entries(TYPES).map(([k,t])=>
+    `<button class="chip on" data-t="${k}" style="--c:${t.color}"><span>${t.emoji}</span>${t.label}<em>${cnt(k)}</em></button>`).join("");
+  $("#types").addEventListener("click",e=>{
+    const b=e.target.closest(".chip"); if(!b) return;
+    const k=b.dataset.t; S.types.has(k)?S.types.delete(k):S.types.add(k);
+    b.classList.toggle("on",S.types.has(k)); b.classList.toggle("off",!S.types.has(k));
+    renderMarkers();
+  });
+}
+
+function fitVisible(){
+  const list=visibleList(); if(!list.length) return;
+  const pts=list.map(p=>[p.lat,p.lng]); if(S.me&&inPrague(S.me)) pts.push(S.me);
+  map.flyToBounds(L.latLngBounds(pts),{padding:[60,60],maxZoom:16,duration:.7});
+}
+
+/* ---------- картка місця ---------- */
+const card=$("#card");
+function openCard(id){
+  const p=byId[id]; if(!p) return;
+  const prev=S.sel; S.sel=id; closeList();
+  if(prev&&prev!==id&&markers[prev]) markers[prev].setIcon(pinIcon(byId[prev]));
+  markers[id]&&markers[id].setIcon(pinIcon(p));
+  const t=TYPES[p.type];
+  card.innerHTML=`
+    <div class="grab"></div><button class="xbtn" id="cx" aria-label="Закрити">✕</button>
+    <div class="tags"><span class="tag t" style="--c:${t.color}">${t.emoji} ${t.label}</span></div>
+    <h2>${esc(p.name)}</h2>
+    ${p.native?`<div class="native">${esc(p.native)}</div>`:""}
+    <div id="cdist"></div>
+    <div class="desc">${esc(p.desc)}</div>
+    <div class="info">
+      <div>🕒</div><div><b>Години:</b> ${esc(p.hrs)}</div>
+      <div>⭐</div><div><b>Коли краще:</b> ${esc(p.best)}</div>
+      <div>📍</div><div>${esc(p.addr)}</div>
+      ${p.tip?`<div>💡</div><div>${esc(p.tip)}</div>`:""}
+    </div>
+    ${p.chk?`<div class="warn">⚠️ Години або точка орієнтовні — перед візитом підтвердь у Google Maps (на свята графік змінюється).</div>`:""}
+    <div class="btns">
+      <a class="btn pri" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=walking">🚶 Маршрут пішки</a>
+      <a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}">Google Maps</a>
+      <button class="btn vis ${visited.has(id)?"on":""}" id="cvis">${visited.has(id)?"✓ Відвідано":"Позначити відвідане"}</button>
+    </div>`;
+  card.scrollTop=0; card.classList.add("open");
+  $("#cx").onclick=closeCard;
+  $("#cvis").onclick=()=>{visited.has(id)?visited.delete(id):visited.add(id);save();openCard(id);refreshIcons();renderBanner(visibleList());renderList();};
+  updateCardDist(); focusOn(p); sizeFabs();
+}
+function closeCard(){
+  const prev=S.sel; S.sel=null; card.classList.remove("open"); toLine.setLatLngs([]);
+  if(prev&&markers[prev]) markers[prev].setIcon(pinIcon(byId[prev]));
+  sizeFabs();
+}
+function focusOn(p){
+  const z=Math.max(map.getZoom(),16), pt=map.project([p.lat,p.lng],z);
+  const off=window.innerWidth<760?Math.min(window.innerHeight*.2,160):0;
+  map.flyTo(map.unproject(pt.add([0,off]),z),z,{duration:.55});
+}
+function sizeFabs(){
+  const f=document.querySelector(".fabs");
+  const open=card.classList.contains("open")&&window.innerWidth<760;
+  f.style.bottom=open?`${Math.min(card.offsetHeight,window.innerHeight*.64)+14}px`:"";
+}
+function updateCardDist(){
+  const el=$("#cdist"); if(!el||!S.sel) return;
+  const p=byId[S.sel];
+  if(!S.me){ el.innerHTML=`<div class="dist none">📡 Увімкни геолокацію (кнопка 📍), щоб бачити відстань</div>`; toLine.setLatLngs([]); return; }
+  const m=dist(S.me,[p.lat,p.lng]), b=dirIdx(bearing(S.me,[p.lat,p.lng]));
+  el.innerHTML=`<div class="dist"><span>${ARROWS[b]}</span><span>${fmtD(m)} · ${fmtWalk(m)} · на ${DIRS[b]}</span></div>`;
+  toLine.setLatLngs([S.me,[p.lat,p.lng]]);
+}
+
+/* ---------- список ---------- */
+const listEl=$("#list");
+function renderList(){
+  const q=S.q.trim().toLowerCase();
+  let items=visibleList().filter(p=>!q||(p.name+" "+(p.native||"")+" "+p.desc+" "+p.addr).toLowerCase().includes(q));
+  if(S.me) items=items.map(p=>({p,d:dist(S.me,[p.lat,p.lng])})).sort((a,b)=>a.d-b.d).map(o=>o.p);
+  $("#litems").innerHTML = items.length ? items.map(p=>{
+    const t=TYPES[p.type]; const d=S.me?fmtD(dist(S.me,[p.lat,p.lng])):"";
+    return `<div class="li ${visited.has(p.id)?"v":""}" data-id="${p.id}">
+      <div class="ic" style="--c:${t.color}">${t.emoji}</div>
+      <div class="tx"><div class="nm">${esc(p.name)}</div><div class="mt">${esc(p.native||p.addr)}</div></div>
+      <div class="ds">${visited.has(p.id)?"✓":d}</div></div>`;
+  }).join("") : `<div class="empty">Нічого не знайдено</div>`;
+}
+$("#litems").addEventListener("click",e=>{const li=e.target.closest(".li");if(li) openCard(li.dataset.id);});
+$("#q").addEventListener("input",e=>{S.q=e.target.value;renderList();});
+function openList(){ closeCard(); renderList(); listEl.classList.add("open"); $("#bList").classList.add("on"); if(window.innerWidth>=760)$("#lclose").style.display="block"; }
+function closeList(){ listEl.classList.remove("open"); $("#bList").classList.remove("on"); }
+$("#bList").onclick=()=>listEl.classList.contains("open")?closeList():openList();
+$("#lclose").onclick=closeList;
+$("#bFit").onclick=()=>{closeCard();fitVisible();};
+
+/* ---------- геолокація ---------- */
+const PRAGUE=[50.0835,14.4170];
+const inPrague = ll => dist(ll,PRAGUE) < 40000;
+const meIcon=L.divIcon({className:"mewrap",iconSize:[44,44],iconAnchor:[22,22],
+  html:`<div class="me" id="meEl"><i class="ring"></i><i class="arr"></i><i class="dot"></i></div>`});
+let meMarker=null, accCircle=null, watchId=null, firstFix=true, wantFly=false;
+
+function onPos(pos){
+  const ll=[pos.coords.latitude,pos.coords.longitude];
+  S.me=ll;
+  if(!meMarker){
+    meMarker=L.marker(ll,{icon:meIcon,zIndexOffset:10000,interactive:false}).addTo(map);
+    accCircle=L.circle(ll,{radius:pos.coords.accuracy,color:"#2563eb",weight:1,fillColor:"#2563eb",fillOpacity:.1,interactive:false}).addTo(map);
+  } else { meMarker.setLatLng(ll); accCircle.setLatLng(ll).setRadius(pos.coords.accuracy); }
+  const el=document.getElementById("meEl");
+  if(el){ const h=pos.coords.heading; if(typeof h==="number"&&!isNaN(h)){el.classList.add("hd");el.querySelector(".arr").style.transform=`rotate(${h}deg)`;} else el.classList.remove("hd"); }
+  $("#bLoc").classList.add("on");
+  updateCardDist();
+  if(listEl.classList.contains("open")||true) renderListThrottled();
+  if(firstFix){ firstFix=false;
+    if(inPrague(ll)){ map.flyTo(ll,16,{duration:.8}); toast("Знайшов тебе 📍 Точність ≈ "+Math.round(pos.coords.accuracy)+" м"); }
+    else toast("Ти не в Празі (≈ "+Math.round(dist(ll,PRAGUE)/1000)+" км) — мапа лишається на Празі, але мітка твоєї позиції працює"); }
+  else if(wantFly){ wantFly=false; if(inPrague(ll)) map.flyTo(ll,Math.max(map.getZoom(),16),{duration:.6}); else toast("Ти не в Празі (≈ "+Math.round(dist(ll,PRAGUE)/1000)+" км)"); }
+}
+let rl=0; function renderListThrottled(){const n=Date.now();if(n-rl>4000){rl=n;renderList();}}
+function onErr(err){
+  const msg={1:"Доступ до геолокації заборонено — дозволь його в налаштуваннях браузера (замок біля адреси → Геолокація)",2:"Не вдалося визначити позицію (немає сигналу GPS?)",3:"Геолокація не відповідає — спробую ще раз"}[err.code]||"Помилка геолокації";
+  toast(msg); $("#bLoc").classList.remove("on");
+  if(err.code===1&&watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+}
+function startLocate(){
+  if(!("geolocation" in navigator)){toast("Цей браузер не підтримує геолокацію");return;}
+  if(watchId!==null) return;
+  watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+$("#bLoc").onclick=()=>{
+  if(S.me){ if(inPrague(S.me)) map.flyTo(S.me,Math.max(map.getZoom(),16),{duration:.6}); else toast("Ти не в Празі (≈ "+Math.round(dist(S.me,PRAGUE)/1000)+" км)"); }
+  else { wantFly=true; firstFix=true; startLocate(); }
+};
+
+/* ---------- toast ---------- */
+let tt; function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),4200);}
+
+/* ---------- старт ---------- */
+buildTopbar();
+renderMarkers();
+map.on("click",()=>{closeCard();closeList();});
+window.addEventListener("resize",sizeFabs);
+startLocate();
+</script>
+</body>
+</html>
